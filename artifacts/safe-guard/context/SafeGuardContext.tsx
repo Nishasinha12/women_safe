@@ -4,7 +4,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { Alert, Platform, Vibration } from "react-native";
 
 import { api, type ApiAlert } from "@/lib/api";
-import { audioStreamService } from "@/lib/AudioStreamService";
+import { audioStreamService } from "@/lib/notification-service";
 
 export type Contact = { id: string; name: string; phone: string; relationship: string; isPrimary: boolean; };
 export type UserProfile = { name: string; phone: string; bloodGroup: string; medicalNotes: string; };
@@ -30,6 +30,7 @@ type SafeGuardContextType = {
   deactivateSOS: () => Promise<void>;
   toggleMonitoring: () => void;
   dismissMotionAlert: () => void;
+    cancelSOS: () => void;
   reloadContacts: () => Promise<void>;
 };
 
