@@ -1,23 +1,41 @@
-const BASE_URL = process.env.EXPO_PUBLIC_DOMAIN
-  ? `https://${process.env.EXPO_PUBLIC_DOMAIN}/api-server/api`
-  : "http://localhost:8080/api";
+// Your PC's local IP address for the phone app to connect to
+const BACKEND_IP = "localhost";
+const BACKEND_PORT = "9090";
+
+const BASE_URL = `http://${BACKEND_IP}:${BACKEND_PORT}/api`;
 
 async function request<T>(
   path: string,
   options: RequestInit = {}
 ): Promise<T> {
-  const res = await fetch(`${BASE_URL}${path}`, {
+  const url = `${BASE_URL}${path}`;
+  console.log(`[API] Fetching: ${url}`);
+  
+  const res = await fetch(url, {
     ...options,
     headers: {
       "Content-Type": "application/json",
       ...options.headers,
     },
   });
+  
   if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: "Unknown error" }));
-    throw new Error(err.error ?? `Request failed: ${res.status}`);
+    const errorText = await res.text().catch(() => "Unknown error");
+    let errorMessage = `Request failed: ${res.status}`;
+    try {
+      const errJson = JSON.parse(errorText);
+      errorMessage = errJson.error || errJson.message || errorMessage;
+    } catch {
+      errorMessage = errorText || errorMessage;
+    }
+    throw new Error(errorMessage);
   }
-  return res.json();
+
+  const contentType = res.headers.get("content-type");
+  if (contentType && contentType.includes("application/json")) {
+    return res.json();
+  }
+  return {} as T;
 }
 
 export type ApiContact = {
@@ -79,6 +97,8 @@ export const api = {
       accuracy?: number;
       contactsNotified: number;
       audioRecorded: boolean;
+      guardianPhone?: string;
+      threatLevel?: string;
       notes?: string;
     }) => request<ApiAlert>("/alerts", { method: "POST", body: JSON.stringify(data) }),
     update: (id: string, data: { status?: "active" | "resolved" | "cancelled"; notes?: string }) =>

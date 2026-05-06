@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import React, { useState } from "react";
 import {
   Alert,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -11,6 +12,7 @@ import {
   Text,
   TextInput,
   View,
+  KeyboardAvoidingView,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -52,101 +54,113 @@ function AddContactModal({
     onClose();
   };
 
-  if (!visible) return null;
-
   return (
-    <View style={modalStyles.overlay}>
-      <View style={modalStyles.container}>
-        <View style={modalStyles.header}>
-          <Text style={modalStyles.title}>
-            {editContact ? "Edit Contact" : "Add Contact"}
-          </Text>
-          <Pressable onPress={onClose}>
-            <Feather name="x" size={22} color={COLORS.textSub} />
-          </Pressable>
-        </View>
-
-        <View style={modalStyles.field}>
-          <Text style={modalStyles.label}>Full Name</Text>
-          <TextInput
-            style={modalStyles.input}
-            value={name}
-            onChangeText={setName}
-            placeholder="e.g. Priya Sharma"
-            placeholderTextColor={COLORS.textMuted}
-            autoCapitalize="words"
-          />
-        </View>
-
-        <View style={modalStyles.field}>
-          <Text style={modalStyles.label}>Phone Number</Text>
-          <TextInput
-            style={modalStyles.input}
-            value={phone}
-            onChangeText={setPhone}
-            placeholder="+91 98765 43210"
-            placeholderTextColor={COLORS.textMuted}
-            keyboardType="phone-pad"
-          />
-        </View>
-
-        <View style={modalStyles.field}>
-          <Text style={modalStyles.label}>Relationship</Text>
-          <View style={modalStyles.chipRow}>
-            {RELATIONSHIPS.map((r) => (
-              <Pressable
-                key={r}
-                style={[
-                  modalStyles.chip,
-                  relationship === r && modalStyles.chipActive,
-                ]}
-                onPress={() => setRelationship(r)}
-              >
-                <Text
-                  style={[
-                    modalStyles.chipText,
-                    relationship === r && modalStyles.chipTextActive,
-                  ]}
-                >
-                  {r}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        <Pressable
-          style={modalStyles.primaryRow}
-          onPress={() => setIsPrimary((p) => !p)}
-        >
-          <View>
-            <Text style={modalStyles.primaryTitle}>Primary Contact</Text>
-            <Text style={modalStyles.primarySub}>
-              Receives alerts first and immediately
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <KeyboardAvoidingView 
+        behavior={Platform.OS === "ios" ? "padding" : "height"} 
+        style={modalStyles.overlay}
+      >
+        <View style={modalStyles.container}>
+          <View style={modalStyles.header}>
+            <Text style={modalStyles.title}>
+              {editContact ? "Edit Contact" : "Add Contact"}
             </Text>
+            <Pressable onPress={onClose} hitSlop={12}>
+              <Feather name="x" size={22} color={COLORS.textSub} />
+            </Pressable>
           </View>
-          <View
-            style={[
-              modalStyles.toggleSmall,
-              isPrimary && modalStyles.toggleSmallActive,
-            ]}
-          >
-            <View
-              style={[
-                modalStyles.toggleKnobSmall,
-                isPrimary && modalStyles.toggleKnobSmallActive,
-              ]}
-            />
-          </View>
-        </Pressable>
 
-        <Pressable style={modalStyles.saveBtn} onPress={handleSave}>
-          <Text style={modalStyles.saveBtnText}>
-            {editContact ? "Save Changes" : "Add Contact"}
-          </Text>
-        </Pressable>
-      </View>
-    </View>
+          <ScrollView 
+            style={modalStyles.scrollBody} 
+            contentContainerStyle={modalStyles.scrollContent}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={modalStyles.field}>
+              <Text style={modalStyles.label}>Full Name</Text>
+              <TextInput
+                style={modalStyles.input}
+                value={name}
+                onChangeText={setName}
+                placeholder="e.g. Priya Sharma"
+                placeholderTextColor={COLORS.textMuted}
+                autoCapitalize="words"
+              />
+            </View>
+
+            <View style={modalStyles.field}>
+              <Text style={modalStyles.label}>Phone Number</Text>
+              <TextInput
+                style={modalStyles.input}
+                value={phone}
+                onChangeText={setPhone}
+                placeholder="+91 98765 43210"
+                placeholderTextColor={COLORS.textMuted}
+                keyboardType="phone-pad"
+              />
+            </View>
+
+            <View style={modalStyles.field}>
+              <Text style={modalStyles.label}>Relationship</Text>
+              <View style={modalStyles.chipRow}>
+                {RELATIONSHIPS.map((r) => (
+                  <Pressable
+                    key={r}
+                    style={[
+                      modalStyles.chip,
+                      relationship === r && modalStyles.chipActive,
+                    ]}
+                    onPress={() => setRelationship(r)}
+                  >
+                    <Text
+                      style={[
+                        modalStyles.chipText,
+                        relationship === r && modalStyles.chipTextActive,
+                      ]}
+                    >
+                      {r}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            <Pressable
+              style={modalStyles.primaryRow}
+              onPress={() => setIsPrimary((p) => !p)}
+            >
+              <View style={{ flex: 1, paddingRight: 10 }}>
+                <Text style={modalStyles.primaryTitle}>Primary Contact</Text>
+                <Text style={modalStyles.primarySub}>
+                  Receives alerts first and immediately
+                </Text>
+              </View>
+              <View
+                style={[
+                  modalStyles.toggleSmall,
+                  isPrimary && modalStyles.toggleSmallActive,
+                ]}
+              >
+                <View
+                  style={[
+                    modalStyles.toggleKnobSmall,
+                    isPrimary && modalStyles.toggleKnobSmallActive,
+                  ]}
+                />
+              </View>
+            </Pressable>
+          </ScrollView>
+
+          <View style={modalStyles.footer}>
+            <Pressable style={modalStyles.saveBtn} onPress={handleSave}>
+              <Text style={modalStyles.saveBtnText}>
+                {editContact ? "Save Changes" : "Save Contact"}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
   );
 }
 
@@ -504,7 +518,9 @@ const modalStyles = StyleSheet.create({
     borderTopLeftRadius: 28,
     borderTopRightRadius: 28,
     padding: 24,
+    paddingBottom: Platform.OS === "android" ? 40 : 34,
     gap: 16,
+    maxHeight: "90%",
   },
   header: {
     flexDirection: "row",
@@ -602,14 +618,26 @@ const modalStyles = StyleSheet.create({
     backgroundColor: "#fff",
   },
   toggleKnobSmallActive: {
-    alignSelf: "flex-end",
+    transform: [{ translateX: 18 }],
+  },
+  scrollBody: {
+    flexShrink: 1,
+  },
+  scrollContent: {
+    gap: 16,
+    paddingBottom: 10,
+  },
+  footer: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+    paddingTop: 16,
+    marginTop: 8,
   },
   saveBtn: {
     backgroundColor: COLORS.primary,
     borderRadius: 14,
     paddingVertical: 16,
     alignItems: "center",
-    marginTop: 4,
   },
   saveBtnText: {
     fontSize: 16,

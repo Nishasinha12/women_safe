@@ -1,6 +1,7 @@
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
+import { Audio } from "expo-av";
 import React, { useEffect, useState } from "react";
 import {
   Platform,
@@ -13,11 +14,14 @@ import {
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
+  withRepeat,
+  withSequence,
+  withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { COLORS } from "@/constants/colors";
+import { BACKEND_WS_URL } from "@/constants/config";
 import { useSafeGuard } from "@/context/SafeGuardContext";
 
 type SensitivityLevel = "low" | "medium" | "high";
@@ -94,16 +98,45 @@ function ToggleRow({
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
-  const { monitoring, updateMonitoring, isMonitoringActive, toggleMonitoring } =
-    useSafeGuard();
+  const {
+    monitoring,
+    updateMonitoring,
+    isMonitoringActive,
+    toggleMonitoring,
+    backendConnected,
+    backendStatus,
+  } = useSafeGuard();
 
   const [locationGranted, setLocationGranted] = useState(false);
+  const [micGranted, setMicGranted] = useState(false);
   const [notifGranted, setNotifGranted] = useState(true);
   const [sensitivity, setSensitivity] = useState<SensitivityLevel>("medium");
   const [keywords, setKeywords] = useState(true);
   const [motionDetection, setMotionDetection] = useState(true);
   const [vibrateOnDetect, setVibrateOnDetect] = useState(true);
   const [autoEscalate, setAutoEscalate] = useState(true);
+
+  // Pulsing dot for connection status
+  const pulseOpacity = useSharedValue(1);
+
+  useEffect(() => {
+    if (backendConnected) {
+      pulseOpacity.value = withRepeat(
+        withSequence(
+          withTiming(0.3, { duration: 800 }),
+          withTiming(1, { duration: 800 })
+        ),
+        -1,
+        true
+      );
+    } else {
+      pulseOpacity.value = 1;
+    }
+  }, [backendConnected]);
+
+  const pulseDotStyle = useAnimatedStyle(() => ({
+    opacity: pulseOpacity.value,
+  }));
 
   useEffect(() => {
     checkPermissions();
@@ -112,6 +145,11 @@ export default function SettingsScreen() {
   const checkPermissions = async () => {
     const loc = await Location.getForegroundPermissionsAsync();
     setLocationGranted(loc.granted);
+
+    if (Platform.OS !== "web") {
+      const mic = await Audio.getPermissionsAsync();
+      setMicGranted(mic.granted);
+    }
   };
 
   const requestLocation = async () => {
@@ -122,11 +160,26 @@ export default function SettingsScreen() {
     }
   };
 
+  const requestMicrophone = async () => {
+    const { granted } = await Audio.requestPermissionsAsync();
+    setMicGranted(granted);
+    if (Platform.OS !== "web") {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    }
+  };
+
   const requestNotifications = async () => {
     setNotifGranted(true);
     if (Platform.OS !== "web") {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     }
+  };
+
+  const handleToggleMonitoring = () => {
+    if (Platform.OS !== "web") {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    }
+    toggleMonitoring();
   };
 
   const topPad = insets.top + (Platform.OS === "web" ? 67 : 16);
@@ -153,19 +206,40 @@ export default function SettingsScreen() {
         ]}
         showsVerticalScrollIndicator={false}
       >
+        {/* ─── Backend Connection Status ─── */}
+        <View style={[
+          styles.connectionBanner,
+          { borderColor: backendConnected ? COLORS.success + "40" : COLORS.warning + "40" },
+          { backgroundColor: backendConnected ? COLORS.success + "08" : COLORS.warning + "08" },
+        ]}>
+          <View style={styles.connectionLeft}>
+            <Animated.View style={[
+              styles.connectionDot,
+              { backgroundColor: backendConnected ? COLORS.success : COLORS.warning },
+              backendConnected && pulseDotStyle,
+            ]} />
+            <View>
+              <Text style={styles.connectionTitle}>
+                {backendConnected ? "Backend Connected" : "Backend Disconnected"}
+              </Text>
+              <Text style={styles.connectionSub}>{backendStatus}</Text>
+            </View>
+          </View>
+          <MaterialCommunityIcons
+            name={backendConnected ? "server-network" : "server-network-off"}
+            size={20}
+            color={backendConnected ? COLORS.success : COLORS.warning}
+          />
+        </View>
+
         <View style={styles.card}>
           <Text style={styles.cardTitle}>BACKGROUND MONITORING</Text>
 
           <ToggleRow
             title="Enable Monitoring"
-            subtitle="Smart detection for distress signals"
+            subtitle="Record audio & stream to Gemini AI"
             value={isMonitoringActive}
-            onToggle={() => {
-              if (Platform.OS !== "web") {
-                Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-              }
-              toggleMonitoring();
-            }}
+            onToggle={handleToggleMonitoring}
             icon="radio"
             iconColor={COLORS.success}
           />
@@ -219,7 +293,7 @@ export default function SettingsScreen() {
 
           <ToggleRow
             title="Keyword Spotting"
-            subtitle='"Help", "Bachao", "Save me" and more'
+            subtitle={'"Help", "Bachao", "Save me" and more'}
             value={keywords}
             onToggle={() => setKeywords((p) => !p)}
             icon="mic"
@@ -286,6 +360,52 @@ export default function SettingsScreen() {
 
         <View style={styles.card}>
           <Text style={styles.cardTitle}>PERMISSIONS</Text>
+
+          <Pressable
+            style={styles.permRow}
+            onPress={requestMicrophone}
+          >
+            <View
+              style={[
+                styles.permIcon,
+                {
+                  backgroundColor: (micGranted
+                    ? COLORS.success
+                    : COLORS.warning) + "18",
+                },
+              ]}
+            >
+              <Feather
+                name="mic"
+                size={18}
+                color={micGranted ? COLORS.success : COLORS.warning}
+              />
+            </View>
+            <View style={styles.permContent}>
+              <Text style={styles.permTitle}>Microphone</Text>
+              <Text style={styles.permSub}>
+                {micGranted ? "Granted — audio streaming ready" : "Required for audio distress detection"}
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.permStatus,
+                {
+                  backgroundColor: (micGranted
+                    ? COLORS.success
+                    : COLORS.warning) + "20",
+                },
+              ]}
+            >
+              <Feather
+                name={micGranted ? "check" : "chevron-right"}
+                size={14}
+                color={micGranted ? COLORS.success : COLORS.warning}
+              />
+            </View>
+          </Pressable>
+
+          <View style={styles.divider} />
 
           <Pressable
             style={styles.permRow}
@@ -373,44 +493,6 @@ export default function SettingsScreen() {
               />
             </View>
           </Pressable>
-
-          <View style={styles.divider} />
-
-          <View style={styles.permRow}>
-            <View
-              style={[styles.permIcon, { backgroundColor: COLORS.primary + "18" }]}
-            >
-              <Feather name="mic" size={18} color={COLORS.primary} />
-            </View>
-            <View style={styles.permContent}>
-              <Text style={styles.permTitle}>Microphone</Text>
-              <Text style={styles.permSub}>For audio distress detection</Text>
-            </View>
-            <View
-              style={[styles.permStatus, { backgroundColor: COLORS.textMuted + "20" }]}
-            >
-              <Feather name="info" size={14} color={COLORS.textMuted} />
-            </View>
-          </View>
-
-          <View style={styles.divider} />
-
-          <View style={styles.permRow}>
-            <View
-              style={[styles.permIcon, { backgroundColor: COLORS.primary + "18" }]}
-            >
-              <Feather name="camera" size={18} color={COLORS.primary} />
-            </View>
-            <View style={styles.permContent}>
-              <Text style={styles.permTitle}>Camera</Text>
-              <Text style={styles.permSub}>For silent video evidence recording</Text>
-            </View>
-            <View
-              style={[styles.permStatus, { backgroundColor: COLORS.textMuted + "20" }]}
-            >
-              <Feather name="info" size={14} color={COLORS.textMuted} />
-            </View>
-          </View>
         </View>
       </ScrollView>
     </View>
@@ -434,6 +516,35 @@ const styles = StyleSheet.create({
   scroll: {
     paddingHorizontal: 20,
     gap: 16,
+  },
+  connectionBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+  },
+  connectionLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  connectionDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  connectionTitle: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: COLORS.text,
+  },
+  connectionSub: {
+    fontSize: 11,
+    fontFamily: "Inter_400Regular",
+    color: COLORS.textSub,
+    marginTop: 2,
   },
   card: {
     backgroundColor: COLORS.bgCard,

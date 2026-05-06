@@ -1,6 +1,6 @@
 import { MaterialCommunityIcons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
-import { LinearGradient } from "expo-linear-gradient";
+// LinearGradient removed — native module not supported in Expo Go
 import { router } from "expo-router";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -88,8 +88,7 @@ export default function HomeScreen() {
   const bottomPad = Platform.OS === "web" ? 34 : 0;
 
   return (
-    <LinearGradient
-      colors={["#0D0D0D", "#0A0505", "#0D0D0D"]}
+    <View
       style={styles.container}
     >
       <ScrollView
@@ -254,13 +253,14 @@ export default function HomeScreen() {
         onCancel={cancelSOS}
         countdownSeconds={8}
       />
-    </LinearGradient>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
     flex: 1,
+    backgroundColor: "#0D0D0D",
   },
   scroll: {
     paddingHorizontal: 20,
