@@ -7,6 +7,10 @@ out-tsc
 *.tsbuildinfo
 .expo
 .expo-shared
+# environment files
+.env
+**/.env
+.env.*
 
 # dependencies
 node_modules
