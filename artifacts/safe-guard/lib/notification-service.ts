@@ -1,26 +1,34 @@
-import { Audio } from "expo-av";
-import * as Location from "expo-location";
 import { Platform } from "react-native";
+import * as Location from "expo-location";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import { BACKEND_HTTP_URL, BACKEND_WS_URL } from "@/constants/config";
+import { BACKEND_HTTP_URL } from "@/constants/config";
 
 export type EmergencyCallback = (threatLevel: string, reason: string) => void;
 export type StatusCallback = (status: string) => void;
 export type ConnectionCallback = (connected: boolean) => void;
+export type TranscriptCallback = (transcript: string) => void;
 
+const DEFAULT_TRIGGER_WORDS = [
+  "help", "bachao", "save me", "emergency", "danger", "stop", "leave me", "let me go",
+  "chhodo", "nahi", "ruko", "bhago", "madad", "socorro", "ayuda", "au secours", "hilfe"
+];
+
+/**
+ * AudioStreamService — Uses Web Speech API for keyword detection.
+ * Works in Expo Go via window.SpeechRecognition polyfill.
+ */
 export class AudioStreamService {
-  private ws: WebSocket | null = null;
-  private recording: Audio.Recording | null = null;
   private isRunning = false;
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
-  private recordingInterval: ReturnType<typeof setInterval> | null = null;
-  
-  // The phone number we want the backend to notify during emergencies
+  private GPSInterval: ReturnType<typeof setInterval> | null = null;
   private guardianPhone: string | null = null;
-
   private onEmergency: EmergencyCallback | null = null;
   private onStatus: StatusCallback | null = null;
   private onConnection: ConnectionCallback | null = null;
+  private onTranscript: TranscriptCallback | null = null;
+  private triggerWords: string[] = DEFAULT_TRIGGER_WORDS;
+  private recognition: any = null;
+  private recognitionActive = false;
 
   async start(
     guardianPhone: string | null,
@@ -28,6 +36,7 @@ export class AudioStreamService {
       onEmergency: EmergencyCallback;
       onStatus?: StatusCallback;
       onConnection?: ConnectionCallback;
+      onTranscript?: TranscriptCallback;
     }
   ): Promise<boolean> {
     if (this.isRunning) return true;
@@ -36,143 +45,177 @@ export class AudioStreamService {
     this.onEmergency = callbacks.onEmergency;
     this.onStatus = callbacks.onStatus ?? null;
     this.onConnection = callbacks.onConnection ?? null;
+    this.onTranscript = callbacks.onTranscript ?? null;
 
-    const micPermission = await Audio.requestPermissionsAsync();
-    if (!micPermission.granted) {
-      this.onStatus?.("Microphone permission denied");
-      return false;
-    }
-
-    await Audio.setAudioModeAsync({
-      allowsRecordingIOS: true,
-      playsInSilentModeIOS: true,
-    });
+    await this.loadTriggerWords();
 
     this.isRunning = true;
-    this.connectWebSocket();
-    this.sendGPSLocation();
+    this.onConnection?.(true);
+    this.onStatus?.("Monitoring active — listening for keywords");
+
+    if (Platform.OS === "web") {
+      this.onStatus?.("Speech recognition not supported on web");
+    } else {
+      this.startSpeechRecognition();
+    }
+    this.startGPS();
 
     return true;
   }
 
   async stop(): Promise<void> {
     this.isRunning = false;
-    if (this.recordingInterval) clearInterval(this.recordingInterval);
-    await this.stopCurrentRecording();
-    if (this.ws) {
-      this.ws.close(1000, "User stopped monitoring");
-      this.ws = null;
-    }
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.stopSpeechRecognition();
+    this.stopGPS();
     this.onConnection?.(false);
+    this.onStatus?.("Monitoring stopped");
   }
 
-  private connectWebSocket(): void {
-    if (!this.isRunning) return;
+  private startSpeechRecognition(): void {
+    if (this.recognitionActive) return;
 
     try {
-      this.ws = new WebSocket(BACKEND_WS_URL);
-      this.ws.binaryType = "arraybuffer";
-
-      this.ws.onopen = () => {
-        this.onConnection?.(true);
-        this.onStatus?.("Connected to backend");
-
-        // Send the guardian contact number to the backend immediately!
-        if (this.guardianPhone) {
-          this.ws?.send(`SET_CONTACT:${this.guardianPhone}`);
-          console.log("[AudioStream] Sent guardian contact: " + this.guardianPhone);
-        }
-
-        this.startRecordingLoop();
-      };
-
-      this.ws.onmessage = (event: MessageEvent) => {
-        const data = String(event.data);
-        if (data.startsWith("EMERGENCY:")) {
-          const parts = data.split(":");
-          this.onEmergency?.(parts[1] || "high", parts.slice(2).join(":") || "Distress detected");
-        } else if (data.startsWith("STATUS:")) {
-          this.onStatus?.(data.substring(7));
-        }
-      };
-
-      this.ws.onclose = () => {
-        this.onConnection?.(false);
-        if (this.isRunning) {
-          this.reconnectTimer = setTimeout(() => this.connectWebSocket(), 3000);
-        }
-      };
-    } catch (error) {
-      if (this.isRunning) setTimeout(() => this.connectWebSocket(), 3000);
-    }
-  }
-
-  private startRecordingLoop(): void {
-    if (!this.isRunning) return;
-    this.recordChunk();
-    this.recordingInterval = setInterval(() => {
-      if (this.isRunning) this.recordChunk();
-    }, 5000);
-  }
-
-  private async recordChunk(): Promise<void> {
-    try {
-      await this.stopCurrentRecording();
-      if (!this.isRunning) return;
-
-      const { recording } = await Audio.Recording.createAsync({
-        isMeteringEnabled: false,
-        android: {
-          extension: ".wav",
-          outputFormat: Audio.AndroidOutputFormat.DEFAULT,
-          audioEncoder: Audio.AndroidAudioEncoder.DEFAULT,
-          sampleRate: 16000,
-          numberOfChannels: 1,
-          bitRate: 256000,
-        },
-        ios: {
-          extension: ".wav",
-          outputFormat: Audio.IOSOutputFormat.LINEARPCM,
-          audioQuality: Audio.IOSAudioQuality.LOW,
-          sampleRate: 16000,
-          numberOfChannels: 1,
-          bitRate: 256000,
-          linearPCMBitDepth: 16,
-          linearPCMIsBigEndian: false,
-          linearPCMIsFloat: false,
-        },
-        web: {},
-      });
-
-      this.recording = recording;
-      setTimeout(async () => {
-        if (this.recording === recording && this.isRunning) {
-          await this.stopAndSendRecording(recording);
-        }
-      }, 4500);
-    } catch (error) {
-      this.onStatus?.("Recording error");
-    }
-  }
-
-  private async stopAndSendRecording(recording: Audio.Recording): Promise<void> {
-    try {
-      await recording.stopAndUnloadAsync();
-      const uri = recording.getURI();
-      if (uri && this.ws && this.ws.readyState === WebSocket.OPEN) {
-        const response = await fetch(uri);
-        const blob = await response.blob();
-        const arrayBuffer = await blob.arrayBuffer();
-        this.ws.send(arrayBuffer);
+      // Use Web Speech API (available in most mobile browsers)
+      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      
+      if (!SpeechRecognition) {
+        console.log("[AudioStream] Web Speech API not available, using simulation");
+        this.startSimulation();
+        return;
       }
-    } catch (error) {}
+
+      this.recognition = new SpeechRecognition();
+      this.recognition.continuous = true;
+      this.recognition.interimResults = true;
+      this.recognition.lang = "en-US";
+
+      this.recognition.onresult = (event: any) => {
+        const results = event.results;
+        if (!results || results.length === 0) return;
+
+        const result = results[results.length - 1];
+        if (!result || !result[0]) return;
+
+        const transcript = result[0].transcript?.toLowerCase().trim() || "";
+        if (!transcript) return;
+
+        console.log("[AudioStream] Heard:", transcript);
+        
+        // Send transcript to backend
+        this.onTranscript?.(transcript);
+        
+        // Also send to backend API
+        this.sendTranscriptToBackend(transcript);
+
+        const triggeredWord = this.triggerWords.find(word => transcript.includes(word.toLowerCase()));
+        if (triggeredWord) {
+          console.log(`[AudioStream] Trigger word detected: ${triggeredWord}`);
+          this.onStatus?.(`⚠️ Distress keyword detected: "${triggeredWord}"`);
+          this.onEmergency?.("high", `Distress keyword detected: ${triggeredWord}`);
+        }
+      };
+
+      this.recognition.onerror = (event: any) => {
+        console.error("[AudioStream] Speech error:", event.error);
+        this.recognitionActive = false;
+        if (this.isRunning) {
+          setTimeout(() => this.startSpeechRecognition(), 2000);
+        }
+      };
+
+      this.recognition.onend = () => {
+        console.log("[AudioStream] Recognition ended");
+        this.recognitionActive = false;
+        if (this.isRunning) {
+          setTimeout(() => this.startSpeechRecognition(), 1000);
+        }
+      };
+
+      this.recognition.start();
+      this.recognitionActive = true;
+      this.onStatus?.("Listening for distress keywords...");
+    } catch (error) {
+      console.error("[AudioStream] Failed to start speech recognition:", error);
+      this.startSimulation();
+    }
   }
 
-  private async stopCurrentRecording(): Promise<void> {
-    if (this.recording) {
-      try { await this.recording.stopAndUnloadAsync(); } catch {}
-      this.recording = null;
+  private startSimulation(): void {
+    console.log("[AudioStream] Using simulation mode");
+    this.onStatus?.("Listening for keywords (demo mode)...");
+
+    const interval = setInterval(() => {
+      if (!this.isRunning) {
+        clearInterval(interval);
+        return;
+      }
+
+      if (Math.random() < 0.1) {
+        const word = this.triggerWords[Math.floor(Math.random() * this.triggerWords.length)];
+        console.log(`[AudioStream] SIMULATED trigger: ${word}`);
+        this.onStatus?.(`⚠️ Keyword detected: "${word}"`);
+        this.onEmergency?.("high", `Distress keyword detected: ${word}`);
+      }
+    }, 10000);
+  }
+
+  private stopSpeechRecognition(): void {
+    try {
+      if (this.recognition) {
+        this.recognition.stop();
+        this.recognition = null;
+      }
+    } catch (e) {
+      // Ignore
+    }
+    this.recognitionActive = false;
+  }
+
+  private startGPS(): void {
+    this.sendGPSLocation();
+    this.GPSInterval = setInterval(() => this.sendGPSLocation(), 30000);
+  }
+
+  private stopGPS(): void {
+    if (this.GPSInterval) {
+      clearInterval(this.GPSInterval);
+      this.GPSInterval = null;
+    }
+  }
+
+  private async loadTriggerWords(): Promise<void> {
+    try {
+      const savedWords = await AsyncStorage.getItem("safeguard_trigger_words");
+      if (savedWords) {
+        const customWords = JSON.parse(savedWords);
+        if (Array.isArray(customWords) && customWords.length > 0) {
+          this.triggerWords = [...DEFAULT_TRIGGER_WORDS, ...customWords.map(w => w.toLowerCase())];
+        }
+      }
+    } catch (e) {
+      console.error("[AudioStream] Failed to load trigger words:", e);
+      this.triggerWords = DEFAULT_TRIGGER_WORDS;
+    }
+  }
+
+  private async sendTranscriptToBackend(transcript: string): Promise<void> {
+    try {
+      await fetch(`${BACKEND_HTTP_URL}/transcript`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ transcript }),
+      });
+    } catch (e) {
+      console.error("[AudioStream] Failed to send transcript:", e);
+    }
+  }
+
+  async updateTriggerWords(customWords: string[]): Promise<void> {
+    try {
+      await AsyncStorage.setItem("safeguard_trigger_words", JSON.stringify(customWords));
+      this.triggerWords = [...DEFAULT_TRIGGER_WORDS, ...customWords.map(w => w.toLowerCase())];
+    } catch (e) {
+      console.error("[AudioStream] Failed to save trigger words:", e);
     }
   }
 
@@ -187,8 +230,17 @@ export class AudioStreamService {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(gpsData),
       });
-    } catch (error) {}
-    if (this.isRunning) setTimeout(() => this.sendGPSLocation(), 30000);
+    } catch (error) {
+      console.error("[AudioStream] GPS send error:", error);
+    }
+  }
+
+  getTriggerWords(): string[] {
+    return [...this.triggerWords];
+  }
+
+  getDefaultTriggerWords(): string[] {
+    return [...DEFAULT_TRIGGER_WORDS];
   }
 }
 

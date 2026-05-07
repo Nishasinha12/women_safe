@@ -2,6 +2,22 @@ import { pgTable, text, boolean, real, integer, timestamp } from "drizzle-orm/pg
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod/v4";
 
+export const usersTable = pgTable("users", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  name: text("name").notNull().default(""),
+  phone: text("phone").notNull().default(""),
+  bloodGroup: text("blood_group").notNull().default(""),
+  medicalNotes: text("medical_notes").notNull().default(""),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const insertUserSchema = createInsertSchema(usersTable).omit({ createdAt: true, updatedAt: true });
+export type InsertUser = z.infer<typeof insertUserSchema>;
+export type User = typeof usersTable.$inferSelect;
+
 export const profilesTable = pgTable("profiles", {
   id: text("id").primaryKey().default("default"),
   name: text("name").notNull().default(""),
@@ -38,6 +54,7 @@ export const alertsTable = pgTable("sos_alerts", {
   accuracy: real("accuracy"),
   contactsNotified: integer("contacts_notified").notNull().default(0),
   audioRecorded: boolean("audio_recorded").notNull().default(false),
+  videoUrl: text("video_url"),
   notes: text("notes"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   resolvedAt: timestamp("resolved_at", { withTimezone: true }),

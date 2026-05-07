@@ -2,6 +2,7 @@ import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
 import * as Location from "expo-location";
 import { Audio } from "expo-av";
+import { router } from "expo-router";
 import React, { useEffect, useState } from "react";
 import {
   Platform,
@@ -21,7 +22,6 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { COLORS } from "@/constants/colors";
-import { BACKEND_WS_URL } from "@/constants/config";
 import { useSafeGuard } from "@/context/SafeGuardContext";
 
 type SensitivityLevel = "low" | "medium" | "high";
@@ -105,6 +105,9 @@ export default function SettingsScreen() {
     toggleMonitoring,
     backendConnected,
     backendStatus,
+    customTriggerWords,
+    addTriggerWord,
+    removeTriggerWord,
   } = useSafeGuard();
 
   const [locationGranted, setLocationGranted] = useState(false);
@@ -115,6 +118,7 @@ export default function SettingsScreen() {
   const [motionDetection, setMotionDetection] = useState(true);
   const [vibrateOnDetect, setVibrateOnDetect] = useState(true);
   const [autoEscalate, setAutoEscalate] = useState(true);
+  const [newWord, setNewWord] = useState("");
 
   // Pulsing dot for connection status
   const pulseOpacity = useSharedValue(1);
@@ -230,6 +234,17 @@ export default function SettingsScreen() {
             size={20}
             color={backendConnected ? COLORS.success : COLORS.warning}
           />
+        </View>
+
+        <View style={styles.card}>
+          <Pressable style={styles.qrBtn} onPress={() => router.push("/qr")}>
+            <MaterialCommunityIcons name="qrcode-scan" size={24} color={COLORS.primary} />
+            <View style={styles.qrBtnContent}>
+              <Text style={styles.qrBtnTitle}>Open with Expo Go</Text>
+              <Text style={styles.qrBtnSub}>Scan QR code to install</Text>
+            </View>
+            <Feather name="chevron-right" size={20} color={COLORS.textMuted} />
+          </Pressable>
         </View>
 
         <View style={styles.card}>
@@ -612,6 +627,29 @@ const styles = StyleSheet.create({
     height: 1,
     backgroundColor: COLORS.border,
     marginVertical: 4,
+  },
+  qrBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 12,
+    backgroundColor: COLORS.primary + "12",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.primary + "30",
+  },
+  qrBtnContent: {
+    flex: 1,
+    marginLeft: 12,
+  },
+  qrBtnTitle: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+    color: COLORS.primary,
+  },
+  qrBtnSub: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    color: COLORS.textMuted,
   },
   schedulePickers: {
     flexDirection: "row",

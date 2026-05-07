@@ -1,7 +1,8 @@
 import { CameraView, useCameraPermissions, useMicrophonePermissions } from "expo-camera";
 import { router } from "expo-router";
 import React, { useRef, useState } from "react";
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { uploadVideo } from "@/lib/cloudinary";
 
 export default function VideoRecorderScreen() {
@@ -10,6 +11,7 @@ export default function VideoRecorderScreen() {
   const [isRecording, setIsRecording] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const cameraRef = useRef<CameraView>(null);
 
   if (!cameraPermission || !micPermission) {
@@ -32,16 +34,31 @@ export default function VideoRecorderScreen() {
 
   const startRecording = async () => {
     if (!cameraRef.current) return;
+    setError(null);
     setIsRecording(true);
     try {
+      console.log("[Video] Starting recording...");
       const video = await cameraRef.current.recordAsync({ maxDuration: 60 });
-      if (video?.uri) {
-        setIsUploading(true);
-        const url = await uploadVideo(video.uri);
-        setUploadedUrl(url);
+      console.log("[Video] Recording returned:", video);
+      
+      if (!video || !video.uri) {
+        setError("No video recorded");
+        setIsRecording(false);
+        return;
       }
-    } catch (e) {
-      console.error(e);
+      
+      setIsUploading(true);
+      console.log("[Video] Uploading:", video.uri);
+      const url = await uploadVideo(video.uri);
+      console.log("[Video] Uploaded URL:", url);
+      setUploadedUrl(url);
+      
+      // Save video URL to storage (sos-active will pick it up)
+      await AsyncStorage.setItem("last_video_url", url);
+    } catch (e: any) {
+      console.error("[Video] Error:", e);
+      setError(e.message || "Recording failed");
+      Alert.alert("Error", e.message || "Failed to record/upload video");
     } finally {
       setIsRecording(false);
       setIsUploading(false);
@@ -59,7 +76,7 @@ export default function VideoRecorderScreen() {
           {isUploading ? (
             <View style={styles.center}>
               <ActivityIndicator color="#fff" size="large" />
-              <Text style={styles.text}>Uploading video...</Text>
+              <Text style={styles.text}>Uploading to cloud...</Text>
             </View>
           ) : uploadedUrl ? (
             <View style={styles.center}>
@@ -73,12 +90,22 @@ export default function VideoRecorderScreen() {
               </Pressable>
             </View>
           ) : (
-            <Pressable
-              style={[styles.recordBtn, isRecording && styles.recordBtnActive]}
-              onPress={isRecording ? stopRecording : startRecording}
-            >
-              <View style={isRecording ? styles.stopIcon : styles.recordIcon} />
-            </Pressable>
+            <>
+              {error && (
+                <View style={styles.center}>
+                  <Text style={[styles.text, { color: "#ff3b30" }]}>{error}</Text>
+                </View>
+              )}
+              <Pressable
+                style={[styles.recordBtn, isRecording && styles.recordBtnActive]}
+                onPress={isRecording ? stopRecording : startRecording}
+              >
+                <View style={isRecording ? styles.stopIcon : styles.recordIcon} />
+              </Pressable>
+              <Text style={styles.hint}>
+                {isRecording ? "Tap to stop" : "Tap to record (max 60s)"}
+              </Text>
+            </>
           )}
         </View>
       </CameraView>
@@ -103,4 +130,5 @@ const styles = StyleSheet.create({
   urlText: { color: "#aaa", fontSize: 11, paddingHorizontal: 20, textAlign: "center" },
   btn: { backgroundColor: "#ff3b30", paddingHorizontal: 24, paddingVertical: 12, borderRadius: 12 },
   btnText: { color: "#fff", fontWeight: "600" },
+  hint: { color: "#aaa", fontSize: 12, marginTop: 12 },
 });

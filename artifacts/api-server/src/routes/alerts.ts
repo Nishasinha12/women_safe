@@ -16,6 +16,7 @@ function mapAlert(a: typeof alertsTable.$inferSelect) {
     accuracy: a.accuracy,
     contactsNotified: a.contactsNotified,
     audioRecorded: a.audioRecorded,
+    videoUrl: a.videoUrl,
     notes: a.notes,
     createdAt: a.createdAt.toISOString(),
     resolvedAt: a.resolvedAt?.toISOString() ?? null,
@@ -56,18 +57,28 @@ router.post("/alerts", async (req, res) => {
 router.patch("/alerts/:id", async (req, res) => {
   try {
     const { id } = req.params;
-    const { status, notes } = req.body;
+    const { status, notes, videoUrl } = req.body;
     const updateData: Partial<typeof alertsTable.$inferInsert> = {};
     if (status) updateData.status = status;
     if (notes !== undefined) updateData.notes = notes;
     if (status === "resolved" || status === "cancelled") {
       updateData.resolvedAt = new Date();
     }
+    
+    if (videoUrl) {
+      try {
+        (updateData as any).videoUrl = videoUrl;
+      } catch (e) {
+        console.log("[Alerts] videoUrl field not supported yet");
+      }
+    }
+    
     const result = await db.update(alertsTable).set(updateData).where(eq(alertsTable.id, id)).returning();
     if (!result.length) return res.status(404).json({ error: "Alert not found" });
     return res.json(mapAlert(result[0]));
-  } catch (e) {
-    return res.status(500).json({ error: "Server error" });
+  } catch (e: any) {
+    console.error("[Alerts] PATCH error:", e.message);
+    return res.status(500).json({ error: "Server error: " + e.message });
   }
 });
 

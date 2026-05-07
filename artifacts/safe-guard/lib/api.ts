@@ -1,8 +1,19 @@
 // Your PC's local IP address for the phone app to connect to
-const BACKEND_IP = "localhost";
+// Change to "localhost" for emulator, or your WiFi IP for device testing
+const BACKEND_IP = "192.168.43.63";
 const BACKEND_PORT = "9090";
 
 const BASE_URL = `http://${BACKEND_IP}:${BACKEND_PORT}/api`;
+
+let userId: string | null = null;
+
+export function setUserId(id: string | null) {
+  userId = id;
+}
+
+export function getUserId(): string | null {
+  return userId;
+}
 
 async function request<T>(
   path: string,
@@ -10,15 +21,16 @@ async function request<T>(
 ): Promise<T> {
   const url = `${BASE_URL}${path}`;
   console.log(`[API] Fetching: ${url}`);
-  
+
   const res = await fetch(url, {
     ...options,
     headers: {
       "Content-Type": "application/json",
+      ...(userId ? { "x-user-id": userId } : {}),
       ...options.headers,
     },
   });
-  
+
   if (!res.ok) {
     const errorText = await res.text().catch(() => "Unknown error");
     let errorMessage = `Request failed: ${res.status}`;
@@ -66,12 +78,22 @@ export type ApiAlert = {
   accuracy?: number;
   contactsNotified: number;
   audioRecorded: boolean;
+  videoUrl?: string;
   notes?: string;
   createdAt: string;
   resolvedAt?: string;
 };
 
 export const api = {
+  auth: {
+    register: (data: { email: string; password: string; name?: string }) =>
+      request<{ id: string; email: string; name: string }>("/auth/register", { method: "POST", body: JSON.stringify(data) }),
+    login: (data: { email: string; password: string }) =>
+      request<{ id: string; email: string; name: string; phone: string; bloodGroup: string; medicalNotes: string }>("/auth/login", { method: "POST", body: JSON.stringify(data) }),
+    me: () =>
+      request<{ id: string; email: string; name: string; phone: string; bloodGroup: string; medicalNotes: string }>("/auth/me"),
+  },
+
   profile: {
     get: () => request<ApiProfile>("/profile"),
     upsert: (data: { name: string; phone: string; bloodGroup?: string; medicalNotes?: string }) =>
@@ -122,5 +144,11 @@ export const api = {
         confidence: number;
         detectedKeywords: string[];
       }>("/classify/text", { method: "POST", body: JSON.stringify({ text }) }),
+  },
+
+  transcript: {
+    send: (data: { transcript: string; alertId?: string }) =>
+      request<{ success: boolean; distressDetected: boolean; keywords?: string[] }>("/transcript/transcript", { method: "POST", body: JSON.stringify(data) }),
+    recent: () => request<{ transcripts: { transcript: string; timestamp: string }[] }>("/transcript/recent"),
   },
 };

@@ -1,8 +1,9 @@
 import { MaterialCommunityIcons, Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Location from "expo-location";
-import { router } from "expo-router";
-import React, { useEffect, useRef, useState } from "react";
+import { router, useFocusEffect } from "expo-router";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -53,6 +54,7 @@ export default function SOSActiveScreen() {
     "pending" | "sent" | "error"
   >("pending");
   const [isListening, setIsListening] = useState(false);
+  const [videoOpened, setVideoOpened] = useState(false);
 
   // ── Animations ─────────────────────────────────────────────────
   const pulseScale = useSharedValue(1);
@@ -161,6 +163,32 @@ export default function SOSActiveScreen() {
       if (locationWatchRef.current) locationWatchRef.current.remove();
     };
   }, []);
+
+  // ─── Auto-open Video Recorder after SOS confirmed ─────────
+  useEffect(() => {
+    if (videoOpened) return;
+    const timer = setTimeout(() => {
+      setVideoOpened(true);
+      router.push("/video-recorder");
+    }, 3000); // Open video recorder after 3 seconds
+    return () => clearTimeout(timer);
+  }, [videoOpened]);
+
+  // Check if video was recorded when returning from video recorder
+  useFocusEffect(
+    useCallback(() => {
+      const checkVideo = async () => {
+        if (!activeAlertId) return;
+        const videoUrl = await AsyncStorage.getItem("last_video_url");
+        if (videoUrl) {
+          await AsyncStorage.removeItem("last_video_url");
+          // Save video URL to local storage - will show in History
+          await AsyncStorage.setItem("video_" + activeAlertId, videoUrl);
+        }
+      };
+      checkVideo();
+    }, [activeAlertId])
+  );
 
   const startLocationTracking = async () => {
     try {

@@ -1,5 +1,4 @@
 import { Router } from "express";
-import { ai } from "@workspace/integrations-gemini-ai";
 
 const router = Router();
 
@@ -10,7 +9,7 @@ const DISTRESS_KEYWORDS = [
   "socorro", "ayuda", "au secours", "hilfe", "please stop",
 ];
 
-router.post("/classify/audio", async (req, res) => {
+router.post("/audio", async (req, res) => {
   try {
     const { audioBase64, mimeType, durationSeconds } = req.body;
 
@@ -18,7 +17,6 @@ router.post("/classify/audio", async (req, res) => {
       return res.status(400).json({ error: "audioBase64 and mimeType required" });
     }
 
-    // Check size limit - Gemini inline data limit is 8MB
     const sizeBytes = Math.ceil(audioBase64.length * 0.75);
     if (sizeBytes > 7 * 1024 * 1024) {
       return res.status(400).json({ error: "Audio too large, max ~7MB" });
@@ -46,28 +44,46 @@ Respond with ONLY valid JSON (no markdown), in this exact format:
 
     let retries = 3;
     let lastError: unknown;
+
     while (retries > 0) {
       try {
-        const response = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
-          contents: [
-            {
-              role: "user",
-              parts: [
-                { text: prompt },
-                {
-                  inlineData: {
-                    mimeType,
-                    data: audioBase64,
-                  },
-                },
-              ],
-            },
-          ],
-          config: { maxOutputTokens: 8192 },
-        });
+        const geminiRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.AI_INTEGRATIONS_GEMINI_API_KEY}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{
+                role: "user",
+                parts: [
+                  { text: prompt },
+                  { inline_data: { mime_type: mimeType, data: audioBase64 } },
+                ],
+              }],
+              generationConfig: { maxOutputTokens: 8192 },
+            }),
+          }
+        );
 
-        const text = response.text ?? "";
+        if (!geminiRes.ok) {
+          const errBody = await geminiRes.json();
+          const errStr = JSON.stringify(errBody);
+          
+          // Don't retry on quota/429 errors - they won't resolve quickly
+          if (geminiRes.status === 429 || errStr.includes("RESOURCE_EXHAUSTED")) {
+            return res.status(503).json({
+              error: "Gemini API quota exceeded",
+              detail: "The AI service is temporarily unavailable due to quota limits. Audio monitoring will continue without AI analysis.",
+              isQuotaError: true
+            });
+          }
+          
+          throw new Error(errStr);
+        }
+
+        const geminiData: any = await geminiRes.json();
+        const text = geminiData.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
+
         const jsonMatch = text.match(/\{[\s\S]*\}/);
         if (!jsonMatch) throw new Error("No JSON in response");
 
@@ -79,21 +95,26 @@ Respond with ONLY valid JSON (no markdown), in this exact format:
           reasoning: String(parsed.reasoning ?? ""),
           triggerSOS: Boolean(parsed.triggerSOS),
         });
+
       } catch (err) {
         lastError = err;
+        console.error(`[Classify] Attempt ${4 - retries}/3 failed:`, err instanceof Error ? err.message : err);
         retries--;
         if (retries > 0) await new Promise((r) => setTimeout(r, 1000));
       }
     }
 
     throw lastError;
+
   } catch (e) {
-    console.error("Audio classification error:", e);
-    return res.status(500).json({ error: "Classification failed" });
+    const errMsg = e instanceof Error ? e.message : String(e);
+    console.error("Audio classification error:", errMsg);
+    console.error("Full error:", e);
+    return res.status(500).json({ error: "Classification failed", detail: errMsg });
   }
 });
 
-router.post("/classify/text", async (req, res) => {
+router.post("/text", async (req, res) => {
   try {
     const { text } = req.body;
     if (!text) return res.status(400).json({ error: "text required" });

@@ -1,8 +1,10 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Feather, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect } from "expo-router";
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   Pressable,
   RefreshControl,
@@ -12,6 +14,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import * as Linking from "expo-linking";
 
 import { COLORS } from "@/constants/colors";
 import { api, type ApiAlert } from "@/lib/api";
@@ -56,6 +59,14 @@ function AlertCard({ alert }: { alert: ApiAlert }) {
     duration = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
   }
 
+  const playVideo = () => {
+    if (alert.videoUrl) {
+      Linking.openURL(alert.videoUrl);
+    } else {
+      Alert.alert("No Video", "This alert does not have video evidence.");
+    }
+  };
+
   return (
     <View style={styles.alertCard}>
       <View style={styles.alertCardHeader}>
@@ -89,6 +100,14 @@ function AlertCard({ alert }: { alert: ApiAlert }) {
             </Text>
           </View>
         )}
+        {alert.videoUrl && (
+          <View style={styles.metaItem}>
+            <MaterialCommunityIcons name="video" size={12} color={COLORS.primary} />
+            <Text style={[styles.metaText, { color: COLORS.primary }]}>
+              Video evidence saved
+            </Text>
+          </View>
+        )}
         {duration && (
           <View style={styles.metaItem}>
             <Feather name="clock" size={12} color={COLORS.textMuted} />
@@ -109,9 +128,15 @@ function AlertCard({ alert }: { alert: ApiAlert }) {
             color={alert.audioRecorded ? COLORS.primary : COLORS.textMuted}
           />
           <Text style={[styles.statText, alert.audioRecorded && { color: COLORS.primary }]}>
-            {alert.audioRecorded ? "Audio recorded" : "No recording"}
+            {alert.audioRecorded ? "Audio recorded" : "No audio"}
           </Text>
         </View>
+        {alert.videoUrl && (
+          <Pressable style={styles.playVideoBtn} onPress={playVideo}>
+            <MaterialCommunityIcons name="play-circle" size={12} color={COLORS.primary} />
+            <Text style={styles.playVideoText}>Play Video</Text>
+          </Pressable>
+        )}
         <View style={styles.statChip}>
           <MaterialCommunityIcons name="identifier" size={11} color={COLORS.textMuted} />
           <Text style={styles.statText}>{alert.id.slice(0, 8).toUpperCase()}</Text>
@@ -137,7 +162,12 @@ export default function HistoryScreen() {
     setError(null);
     try {
       const data = await api.alerts.list();
-      setAlerts(data);
+      // Load video URLs from local storage
+      const alertsWithVideos = await Promise.all(data.map(async (alert) => {
+        const videoUrl = await AsyncStorage.getItem("video_" + alert.id);
+        return { ...alert, videoUrl: videoUrl || undefined };
+      }));
+      setAlerts(alertsWithVideos);
     } catch (e) {
       setError("Could not load history. Check connection.");
     } finally {
@@ -337,6 +367,22 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontFamily: "Inter_500Medium",
     color: COLORS.textMuted,
+  },
+  playVideoBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    backgroundColor: COLORS.primary + "15",
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderWidth: 1,
+    borderColor: COLORS.primary + "40",
+  },
+  playVideoText: {
+    fontSize: 11,
+    fontFamily: "Inter_600SemiBold",
+    color: COLORS.primary,
   },
   centerBox: { alignItems: "center", paddingVertical: 60, gap: 12 },
   loadingText: { fontSize: 14, fontFamily: "Inter_400Regular", color: COLORS.textMuted },

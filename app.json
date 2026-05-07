@@ -2,5 +2,8 @@
   "plugins": [
     "expo-font",
     "expo-router"
-  ]
+  ],
+  "android": {
+    "package": "com.nisha16.workspace"
+  }
 }

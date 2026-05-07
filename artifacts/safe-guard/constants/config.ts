@@ -1,16 +1,13 @@
 /**
  * Backend connection configuration
- * 
+ *
  * IMPORTANT: Update BACKEND_IP to your PC's WiFi IP address.
  * Find it by running `ipconfig` in CMD → look for IPv4 under Wi-Fi adapter.
  */
 
-// Your PC's WiFi IP address
-const BACKEND_IP = "localhost";
+// Your PC's WiFi IP address — change to "localhost" for emulator, or your WiFi IP for device testing
+const BACKEND_IP = "192.168.43.63";
 const BACKEND_PORT = "9090";
 
-// WebSocket URL for audio streaming
-export const BACKEND_WS_URL = `ws://${BACKEND_IP}:${BACKEND_PORT}/audio`;
-
-// REST API base URL
+// REST API base URL (used for all endpoints including classify)
 export const BACKEND_HTTP_URL = `http://${BACKEND_IP}:${BACKEND_PORT}/api`;
